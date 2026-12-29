@@ -272,7 +272,7 @@
             <h2>${esc(title)}</h2>
             <button type="button" class="iconBtn" id="modal-close" aria-label="Close">&times;</button>
           </div>
-          <div id="modal-body">${bodyHtml}</div>
+          <div id="modal-body" class="modalBody">${bodyHtml}</div>
         </div>
       </div>
     `;
@@ -1409,19 +1409,21 @@
             `).join('')}
             <section class="docSection">
               <h2>Appendix A · Material demand estimate</h2>
-              <table>
-                <thead><tr><th>SKU / material</th><th>Rolls/mo.</th><th>Area m²/mo.</th><th>Cost LKR</th></tr></thead>
-                <tbody>
-                  ${(d.materialSnapshot || []).map(r => `
-                    <tr>
-                      <td>${esc(r.sku)} · ${esc(r.material)}</td>
-                      <td>${esc(r.rolls)}</td>
-                      <td>${Number(r.total || 0).toFixed(2)}</td>
-                      <td>${money(r.cost)}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
+              <div class="tableWrap">
+                <table>
+                  <thead><tr><th>SKU / material</th><th>Rolls/mo.</th><th>Area m²/mo.</th><th>Cost LKR</th></tr></thead>
+                  <tbody>
+                    ${(d.materialSnapshot || []).map(r => `
+                      <tr>
+                        <td>${esc(r.sku)} · ${esc(r.material)}</td>
+                        <td>${esc(r.rolls)}</td>
+                        <td>${Number(r.total || 0).toFixed(2)}</td>
+                        <td>${money(r.cost)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
               ${!(d.materialSnapshot || []).length ? `<p>No planner data entered.</p>` : ''}
             </section>
             <section class="docSection">
@@ -1555,19 +1557,22 @@
 
     root.innerHTML = `
       <div class="shell">
+        <div class="sidebarBackdrop ${appState.mobile ? 'open' : ''}" id="sidebar-backdrop"></div>
         <aside class="sidebar ${appState.mobile ? 'open' : ''}">
           <div class="brand">
             <span class="brandMark">S</span>
             <div>Softcreation<small>PROPOSAL STUDIO</small></div>
           </div>
           <div class="sideLabel">WORKSPACE</div>
-          ${nav.map(([p, name]) => `
-            <button class="nav ${appState.page === p ? 'active' : ''}" data-nav="${esc(p)}">
-              <span class="navIcon">${iconChar(p)}</span>
-              ${esc(name)}
-              ${p === 'tasks' ? `<span class="navCount">${myTasks.filter(t => !done(t)).length}</span>` : ''}
-            </button>
-          `).join('')}
+          <div class="navList">
+            ${nav.map(([p, name]) => `
+              <button class="nav ${appState.page === p ? 'active' : ''}" data-nav="${esc(p)}">
+                <span class="navIcon">${iconChar(p)}</span>
+                ${esc(name)}
+                ${p === 'tasks' ? `<span class="navCount">${myTasks.filter(t => !done(t)).length}</span>` : ''}
+              </button>
+            `).join('')}
+          </div>
           <div class="sideBottom">
             <div class="localStatus"><span></span> Supabase synced</div>
             <div class="profile">
@@ -1582,13 +1587,22 @@
         </aside>
         <main>
           <header class="topbar">
-            <button class="menuBtn iconBtn" id="menu-btn">☰</button>
+            <button class="menuBtn iconBtn" id="menu-btn" aria-label="Toggle menu">☰</button>
             <div><span class="crumb">Working Capital / </span><b>${esc(title)}</b></div>
             <div class="topRight">
               <span class="pill">FY ${esc(s.period)}</span>
               <span class="muted desktop">${esc(s.company)}</span>
             </div>
           </header>
+          <nav class="mobileNavStrip" id="mobile-nav-strip" aria-label="Quick navigation">
+            ${nav.map(([p, name]) => `
+              <button class="mNavChip ${appState.page === p ? 'active' : ''}" data-nav="${esc(p)}">
+                <span>${iconChar(p)}</span>
+                <span>${esc(name)}</span>
+                ${p === 'tasks' ? `<span class="mBadge">${myTasks.filter(t => !done(t)).length}</span>` : ''}
+              </button>
+            `).join('')}
+          </nav>
           <div class="content">
             ${appState.err ? `<div class="alert warn">${esc(appState.err)}</div>` : ''}
             ${pageHtml}
@@ -1601,8 +1615,16 @@
     root.querySelectorAll('[data-nav]').forEach(btn => {
       btn.onclick = () => go(btn.getAttribute('data-nav'));
     });
+    const activeChip = root.querySelector('#mobile-nav-strip .mNavChip.active');
+    if (activeChip) {
+      activeChip.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    }
     document.getElementById('menu-btn').onclick = () => {
       appState.mobile = !appState.mobile;
+      render();
+    };
+    document.getElementById('sidebar-backdrop').onclick = () => {
+      appState.mobile = false;
       render();
     };
     document.getElementById('signout-btn').onclick = () => {
