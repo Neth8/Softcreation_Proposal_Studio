@@ -360,16 +360,23 @@
     const payload = {
       id: u.id,
       username: u.username.trim(),
-      password: u.password,
       full_name: u.name.trim(),
       role: u.role,
       department_id: deptIdFor(deptRows, u.dept),
       active: !!u.active
     };
+    if (isNew || u.password) {
+      payload.password = u.password;
+    }
     const q = isNew
       ? sb.from('sps_users').insert(payload)
       : sb.from('sps_users').update(payload).eq('id', u.id);
     const { error } = await q;
+    if (error) throw new Error(error.message);
+  }
+
+  async function patchUser(id, patch) {
+    const { error } = await sb.from('sps_users').update(patch).eq('id', id);
     if (error) throw new Error(error.message);
   }
 
@@ -629,6 +636,7 @@
     deleteSection,
     addDepartment,
     saveUser,
+    patchUser,
     saveMaterial,
     insertMaterials,
     deleteMaterial,

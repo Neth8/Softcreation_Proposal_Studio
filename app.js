@@ -587,7 +587,10 @@
       <form id="usr-form">
         <label class="field"><span>Full name</span><input id="u-name" required value="${esc(u.name)}"></label>
         <label class="field"><span>Username</span><input id="u-user" required value="${esc(u.username)}"></label>
-        <label class="field"><span>Demo password</span><input id="u-pass" required value="${esc(u.password)}"></label>
+        <label class="field">
+          <span>${isNew ? 'Password' : 'New password (leave blank to keep current)'}</span>
+          <input id="u-pass" type="password" ${isNew ? 'required' : ''} value="" placeholder="${isNew ? 'Enter password' : 'Leave blank to keep existing'}">
+        </label>
         <label class="field">
           <span>Department</span>
           <select id="u-dept">
@@ -603,22 +606,24 @@
         </label>
         <label class="check"><input id="u-active" type="checkbox" ${u.active ? 'checked' : ''}> Account active</label>
         <div class="actions end">
-          <button type="submit" class="btn primary">Save user</button>
+          <button type="submit" class="btn primary">${isNew ? 'Create user' : 'Save user'}</button>
         </div>
       </form>
     `);
 
     body.querySelector('#usr-form').onsubmit = async e => {
       e.preventDefault();
+      const newPass = body.querySelector('#u-pass').value;
       const next = {
         ...u,
         name: body.querySelector('#u-name').value.trim(),
         username: body.querySelector('#u-user').value.trim(),
-        password: body.querySelector('#u-pass').value,
+        password: newPass || (isNew ? '' : u.password),
         dept: body.querySelector('#u-dept').value,
         role: body.querySelector('#u-role').value,
         active: body.querySelector('#u-active').checked
       };
+      if (isNew && !next.password) return notice('Password is required for new users');
       if (s.users.some(a => a.id !== next.id && a.username.toLowerCase() === next.username.toLowerCase())) {
         return notice('Username already exists');
       }
@@ -626,14 +631,44 @@
         return notice('Your own administrator account must remain active.');
       }
       try {
-        await DB.saveUser(next, s.deptRows, isNew);
+        await DB.saveUser({ ...next, password: newPass }, s.deptRows, isNew);
         if (isNew) s.users.push(next);
         else s.users = s.users.map(a => a.id === next.id ? next : a);
-        await logAction('Updated user: ' + next.name);
+        await logAction(isNew ? 'Created user: ' + next.name : 'Updated user: ' + next.name, newPass && !isNew ? 'Password updated' : '');
         closeModal();
         render();
+        notice(isNew ? 'User created' : 'User saved');
       } catch (ex) {
         notice('Save failed: ' + ex.message);
+      }
+    };
+  }
+
+  function openResetPasswordModal(u) {
+    const body = openModal('Reset password · ' + u.name, `
+      <form id="rp-form">
+        <p class="muted" style="margin-bottom:14px">Set a new password for <b>${esc(u.username)}</b>.</p>
+        <label class="field">
+          <span>New password</span>
+          <input id="rp-pass" type="password" required placeholder="Enter new password">
+        </label>
+        <div class="actions end">
+          <button type="submit" class="btn primary">Update password</button>
+        </div>
+      </form>
+    `);
+    body.querySelector('#rp-form').onsubmit = async e => {
+      e.preventDefault();
+      const pw = body.querySelector('#rp-pass').value;
+      if (!pw) return notice('Enter a new password');
+      try {
+        await DB.patchUser(u.id, { password: pw });
+        u.password = pw;
+        await logAction('Reset password for: ' + u.name);
+        closeModal();
+        notice('Password updated for ' + u.name);
+      } catch (ex) {
+        notice('Password reset failed: ' + ex.message);
       }
     };
   }
@@ -1126,8 +1161,14 @@
                   <td>${esc(u.username)}</td>
                   <td>${esc(u.dept)}</td>
                   <td>${esc(u.role)}</td>
-                  <td>${u.active ? 'Active' : 'Inactive'}</td>
-                  <td><button class="btn ghost" data-edit-usr="${esc(u.id)}">Edit</button></td>
+                  <td><span class="badge ${u.active ? 'approved' : 'pending'}">${u.active ? 'Active' : 'Inactive'}</span></td>
+                  <td>
+                    <div class="actions">
+                      <button class="btn ghost" data-edit-usr="${esc(u.id)}">Edit</button>
+                      <button class="btn ghost" data-reset-pw="${esc(u.id)}">Reset password</button>
+                      <button class="btn ghost ${u.active ? 'danger' : ''}" data-toggle-usr="${esc(u.id)}" ${u.id === appState.meId ? 'disabled title="Cannot deactivate your own account"' : ''}>${u.active ? 'Deactivate' : 'Activate'}</button>
+                    </div>
+                  </td>
                 </tr>
               `).join('')}
             </tbody>
@@ -1689,13 +1730,36 @@
     // Users page events
     if (appState.page === 'users') {
       document.getElementById('usr-new').onclick = () => openUserModal({
-        id: uid(), name: '', username: '', password: 'demo123', dept: 'Unassigned', role: 'staff', active: true
+        id: uid(), name: '', username: '', password: '', dept: 'Unassigned', role: 'staff', active: true
       }, true);
       document.getElementById('dept-new').onclick = openDepartmentModal;
       root.querySelectorAll('[data-edit-usr]').forEach(btn => {
         btn.onclick = () => {
           const u = s.users.find(x => x.id === btn.getAttribute('data-edit-usr'));
           if (u) openUserModal(u, false);
+        };
+      });
+      root.querySelectorAll('[data-reset-pw]').forEach(btn => {
+        btn.onclick = () => {
+          const u = s.users.find(x => x.id === btn.getAttribute('data-reset-pw'));
+          if (u) openResetPasswordModal(u);
+        };
+      });
+      root.querySelectorAll('[data-toggle-usr]').forEach(btn => {
+        btn.onclick = async () => {
+          const u = s.users.find(x => x.id === btn.getAttribute('data-toggle-usr'));
+          if (!u) return;
+          if (u.id === appState.meId) return notice('Your own administrator account must remain active.');
+          const nextActive = !u.active;
+          try {
+            await DB.patchUser(u.id, { active: nextActive });
+            u.active = nextActive;
+            await logAction((nextActive ? 'Activated user: ' : 'Deactivated user: ') + u.name);
+            render();
+            notice(u.name + (nextActive ? ' activated' : ' deactivated'));
+          } catch (ex) {
+            notice('Update failed: ' + ex.message);
+          }
         };
       });
     }
@@ -2065,6 +2129,43 @@
     }
     render();
   }
+
+  // 5-second background polling (no Realtime, paused when tab is hidden)
+  let pollBusy = false;
+  async function pollWorkspace() {
+    if (document.hidden || !appState.meId || pollBusy) return;
+    const modalOpen = document.getElementById('modal-root')?.innerHTML.trim() !== '';
+    if (modalOpen) return;
+    const activeEl = document.activeElement;
+    const editingField = activeEl && document.getElementById('app')?.contains(activeEl) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName);
+    if (editingField) return;
+
+    pollBusy = true;
+    try {
+      const fresh = await DB.loadWorkspace();
+      const meStillActive = fresh.users.find(u => u.id === appState.meId && u.active);
+      if (!meStillActive) {
+        localStorage.removeItem(SESSION_KEY);
+        appState.meId = '';
+        appState.s = { users: [] };
+        render();
+        return;
+      }
+      const wcDirty = appState.s && appState.wcLocal && JSON.stringify(appState.wcLocal) !== JSON.stringify(appState.s.wc);
+      appState.s = fresh;
+      if (!wcDirty) appState.wcLocal = { ...fresh.wc };
+      render();
+    } catch (_) {
+      // Silent retry on next 5s tick
+    } finally {
+      pollBusy = false;
+    }
+  }
+
+  setInterval(pollWorkspace, 5000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) pollWorkspace();
+  });
 
   boot();
 })();
